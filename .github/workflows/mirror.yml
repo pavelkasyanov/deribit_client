@@ -1,0 +1,93 @@
+name: Mirror to GitLab
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitlab-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLAB_REPOSITORY_URL: ${{ vars.GITLAB_REPOSITORY_URL || 'https://gitlab.com/kpavel0206/deribit_client.git' }}
+    steps:
+      - name: Validate mirror configuration
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          if [[ -z "$GITLAB_TOKEN" ]]; then
+            echo "::error::Configure the GITLAB_TOKEN repository secret."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+
+          value = os.environ["GITLAB_REPOSITORY_URL"]
+          try:
+              url = urlsplit(value)
+              _ = url.port
+          except ValueError:
+              raise SystemExit("GITLAB_REPOSITORY_URL is not a valid HTTPS repository URL")
+
+          parts = url.path.strip("/").split("/")
+          if (
+              url.scheme != "https"
+              or not url.hostname
+              or url.username is not None
+              or url.password is not None
+              or url.query
+              or url.fragment
+              or any(character.isspace() for character in value)
+              or len(parts) < 2
+              or any(part in ("", ".", "..") for part in parts)
+              or ":" in url.path
+              or not url.path.endswith(".git")
+          ):
+              raise SystemExit(
+                  "Use a full URL like https://gitlab.com/group/project.git, without credentials"
+              )
+          PY
+
+      - name: Check out source repository
+        uses: actions/checkout@v4
+        with:
+          # A deleted branch/tag cannot be checked out; start from the default branch instead.
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Prepare all source branches and tags
+        run: |
+          git checkout --detach
+          git fetch --prune --prune-tags origin \
+            '+refs/heads/*:refs/heads/*' \
+            '+refs/tags/*:refs/tags/*'
+
+      - name: Push branches and tags to GitLab
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          askpass="$(mktemp "${RUNNER_TEMP}/gitlab-askpass.XXXXXX")"
+          trap 'rm -f "$askpass"' EXIT
+          cat > "$askpass" <<'SH'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' 'oauth2' ;;
+            *Password*) printf '%s\n' "$GITLAB_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          SH
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 LC_ALL=C
+
+          # Mirror only public Git refs, not GitHub's refs/pull/* or remote-tracking refs.
+          git -c credential.helper= push --atomic --prune "$GITLAB_REPOSITORY_URL" \
+            '+refs/heads/*:refs/heads/*' \
+            '+refs/tags/*:refs/tags/*'

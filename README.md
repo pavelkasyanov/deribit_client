@@ -289,7 +289,51 @@ It runs `ruff check`, verifies formatting with `ruff format --check`, and checks
 
 ## GitHub Actions
 
-`.github/workflows/ci.yml` runs on pushes and pull requests. It has separate lint/type-check, test, and Docker jobs. The test job starts PostgreSQL 16 as a GitHub Actions service, applies Alembic migrations, runs the test suite with the 90% coverage requirement, and uploads HTML/XML coverage reports. The Docker job builds the locked runtime image and checks the non-root user and broker directory permissions.
+`.github/workflows/ci.yml` runs on pull requests and pushes to `master` only; pushes to other branches or tags do not start GitHub CI checks. It has separate lint/type-check, test, and Docker jobs. The test job starts PostgreSQL 16 as a GitHub Actions service, applies Alembic migrations, runs the test suite with the 90% coverage requirement, and uploads HTML/XML coverage reports. The Docker job builds the locked runtime image and checks the non-root user and broker directory permissions. The separate GitLab mirror workflow still runs on all branch/tag pushes so those refs can be tested by GitLab CI.
+
+### Mirror GitHub to GitLab
+
+`.github/workflows/mirror.yml` maintains a **one-way mirror from GitHub to GitLab** on every branch/tag push, including nested branch names and ref deletions. It can also be started manually with **Run workflow**. Mirror runs are serialized and fetch the current source refs before pushing.
+
+Configure the GitHub repository under **Settings → Secrets and variables → Actions**:
+
+| Type | Name | Value |
+| --- | --- | --- |
+| Optional repository variable | `GITLAB_REPOSITORY_URL` | Override the default destination `https://gitlab.com/kpavel0206/deribit_client.git`. Subgroups and self-managed GitLab hosts are supported. Do not embed credentials. |
+| Repository secret | `GITLAB_TOKEN` | A GitLab personal or project access token with `write_repository` scope and permission to push to the destination project. |
+
+Create the destination GitLab project first, preferably empty. Align its default branch with GitHub's. Configure protected branches/tags to permit the mirroring token's required operations; protected refs can reject updates or deletions, and rewritten branches require force-push permission. The workflow supplies credentials through a temporary askpass helper rather than placing the token in a URL or Git configuration.
+
+**Destructive synchronization:** GitHub is the source of truth. The workflow force-updates branches and tags, and deletes destination branches/tags missing from GitHub. Do not make independent commits in the GitLab mirror. Updates are atomic: a rejected ref prevents the entire push. Only `refs/heads/*` and `refs/tags/*` are mirrored, not GitHub pull-request refs, remote-tracking refs, issues, merge requests, or project settings. This intentionally avoids the broader and potentially unsafe `git push --mirror` behavior.
+
+Mirrored pushes can trigger the GitLab pipeline defined in `.gitlab-ci.yml`. Mirroring is independent of the GitHub CI result; it copies pushed refs even if their CI checks fail.
+
+## GitLab CI/CD
+
+`.gitlab-ci.yml` provides the equivalent pipeline for GitLab. Every push to any branch or tag starts a pipeline, including branches with open merge requests. Merge request events also start pipelines, so a push to a branch with an open merge request can create both a branch pipeline and a merge request pipeline. There are no branch-name filters.
+
+- **`lint`**: Ruff checks, formatting validation, and mypy, matching `mise run lint`.
+- **`tests`**: an isolated PostgreSQL 16 service, Alembic migrations, and pytest with the same 90% coverage gate. JUnit results, Cobertura XML coverage, and the HTML coverage report are uploaded even when the job fails, and retained for one week.
+- **`docker`**: builds the runtime image from `uv.lock`, verifies its non-root user, and checks that broker directories are writable. It runs after both check jobs succeed. The image is validated locally within the job; it is not pushed to a registry and nothing is deployed.
+
+Python jobs use Python 3.12 and uv `0.13.13`, matching `mise.toml`, and cache uv downloads using `uv.lock` as the cache key. The test database is reached at `postgres:5432`, not `localhost:5433`; `TEST_DATABASE_CONFIRM_NAME=deribit_test` explicitly permits this isolated service. Before migrations, the job validates the target, waits up to 60 seconds for PostgreSQL, and sets `DATABASE_URL` to the same test URL.
+
+### GitLab Runner requirements
+
+Use a Linux runner with the **Docker executor**. The Docker job uses Docker-in-Docker (`docker:29-dind`) and requires privileged service support. For a self-managed, dedicated runner, the standard configuration is:
+
+```toml
+[[runners]]
+  executor = "docker"
+  [runners.docker]
+    image = "python:3.12-slim"
+    privileged = true
+    volumes = ["/cache"]
+```
+
+This is an excerpt to merge into the runner's existing `config.toml`, not a replacement for its registration settings. If runners have different capabilities, assign the Docker job an appropriate runner tag. Lint and test jobs do not themselves require privileged mode.
+
+**Security:** privileged runners must be isolated and reserved for trusted code. This configuration deliberately disables Docker daemon TLS only on the private per-job network (`FF_NETWORK_PER_BUILD=true`); do not expose port `2375` publicly or mount the host Docker socket. Runner configuration is outside the repository and cannot be enabled by `.gitlab-ci.yml` alone. Runners without Docker-in-Docker support need a different container-build strategy.
 
 ## Design decisions
 

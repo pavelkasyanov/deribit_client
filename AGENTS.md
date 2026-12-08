@@ -12,7 +12,8 @@ Deribit index-price service: periodically collect `btc_usd` and `eth_usd` index 
 - `tests/`: tests grouped by API, core layers, and workers.
 - `README.md`: user-facing setup, API, and deployment documentation.
 - `pyproject.toml` and `uv.lock`: dependency metadata and locked development environment. `requirements.txt` lists runtime dependencies; keep it consistent when runtime dependencies change.
-- `.github/workflows/ci.yml`: CI lint and PostgreSQL test jobs.
+- `.github/workflows/ci.yml` and `.gitlab-ci.yml`: equivalent CI lint/type-check, PostgreSQL test, and container build jobs.
+- `.github/workflows/mirror.yml`: one-way GitHub-to-GitLab branch/tag synchronization; token and destination are supplied by GitHub Actions settings, never committed.
 
 ## Coding conventions
 
@@ -49,7 +50,7 @@ mise run test-db-down
 - Test fixtures create/drop schema objects and clear rows. Never point `TEST_DATABASE_URL` at production, staging, or the application's development database.
 - Fixtures allow local `deribit_test` by default. A different name or non-loopback host requires `TEST_DATABASE_CONFIRM_NAME` matching the exact disposable test database name; application/system database names are always rejected.
 - Do not replace PostgreSQL tests with SQLite; repository and API tests should exercise PostgreSQL behavior.
-- GitHub Actions provisions PostgreSQL 16 as a service and runs the same lint/coverage checks.
+- Both CI providers provision PostgreSQL 16 as a service and run the same lint/coverage checks. GitLab uses service host `postgres:5432` with explicit `TEST_DATABASE_CONFIRM_NAME=deribit_test`; GitHub Actions uses `localhost:5433`.
 
 ## Runtime/deployment constraints
 
