@@ -289,7 +289,7 @@ It runs `ruff check`, verifies formatting with `ruff format --check`, and checks
 
 ## GitHub Actions
 
-`.github/workflows/ci.yml` runs on pushes and pull requests. It has separate lint/type-check, test, and Docker jobs. The test job starts PostgreSQL 16 as a GitHub Actions service, applies Alembic migrations, runs the test suite with the 90% coverage requirement, and uploads HTML/XML coverage reports. The Docker job builds the locked runtime image and checks the non-root user and broker directory permissions.
+`.github/workflows/ci.yml` runs on pull requests and pushes to `master` only; pushes to other branches or tags do not start GitHub CI checks. It has separate lint/type-check, test, and Docker jobs. The test job starts PostgreSQL 16 as a GitHub Actions service, applies Alembic migrations, runs the test suite with the 90% coverage requirement, and uploads HTML/XML coverage reports. The Docker job builds the locked runtime image and checks the non-root user and broker directory permissions. The separate GitLab mirror workflow still runs on all branch/tag pushes so those refs can be tested by GitLab CI.
 
 ### Mirror GitHub to GitLab
 
