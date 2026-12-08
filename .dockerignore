@@ -4,3 +4,13 @@
 __pycache__
 tests
 .venv
+.env
+.env.*
+!.env.example
+.local
+control
+.coverage*
+coverage.xml
+htmlcov
+*.egg-info
+celerybeat-schedule*
