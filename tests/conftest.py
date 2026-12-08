@@ -8,6 +8,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.database import Base
 from app.core.models import Price
+from tests.database_safety import validate_test_database_url
 
 TEST_DATABASE_URL = os.getenv(
     "TEST_DATABASE_URL",
@@ -17,7 +18,11 @@ TEST_DATABASE_URL = os.getenv(
 
 @pytest.fixture(scope="session")
 def postgres_engine():
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+    try:
+        url = validate_test_database_url(TEST_DATABASE_URL, os.getenv("TEST_DATABASE_CONFIRM_NAME"))
+    except ValueError as error:
+        pytest.fail(str(error), pytrace=False)
+    engine = create_async_engine(url, poolclass=NullPool)
 
     async def create_schema():
         async with engine.begin() as connection:

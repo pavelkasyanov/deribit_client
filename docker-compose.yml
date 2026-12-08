@@ -1,6 +1,9 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-8002}:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-deribit}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -15,17 +18,31 @@ services:
 
   app:
     build: .
+    restart: unless-stopped
+    init: true
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@db:5432/deribit}
       DATABASE_CONNECT_TIMEOUT_SECONDS: ${DATABASE_CONNECT_TIMEOUT_SECONDS:-10}
       DATABASE_POOL_TIMEOUT_SECONDS: ${DATABASE_POOL_TIMEOUT_SECONDS:-30}
-      DERIBIT_INDEX_PRICE_URL: ${DERIBIT_INDEX_PRICE_URL:-https://deribit.com/api/v2/public/get_index_price}
+      SUPPORTED_TICKERS: '${SUPPORTED_TICKERS:-["btc_usd","eth_usd"]}'
+      API_DEFAULT_PAGE_SIZE: ${API_DEFAULT_PAGE_SIZE:-100}
+      API_MAX_PAGE_SIZE: ${API_MAX_PAGE_SIZE:-1000}
+      API_MAX_OFFSET: ${API_MAX_OFFSET:-100000}
+      HEALTHCHECK_URL: ${HEALTHCHECK_URL:-http://127.0.0.1:8001/health/ready}
+      HEALTHCHECK_TIMEOUT_SECONDS: ${HEALTHCHECK_TIMEOUT_SECONDS:-5}
+      PRICE_STALENESS_THRESHOLD_SECONDS: ${PRICE_STALENESS_THRESHOLD_SECONDS:-180}
+      DERIBIT_URL: ${DERIBIT_URL:-https://deribit.com}
       DERIBIT_HTTP_TIMEOUT_SECONDS: ${DERIBIT_HTTP_TIMEOUT_SECONDS:-10}
+      DERIBIT_RETRY_ATTEMPTS: ${DERIBIT_RETRY_ATTEMPTS:-3}
+      DERIBIT_RETRY_BACKOFF_SECONDS: ${DERIBIT_RETRY_BACKOFF_SECONDS:-0.5}
+      DERIBIT_MAX_CONCURRENT_REQUESTS: ${DERIBIT_MAX_CONCURRENT_REQUESTS:-10}
       PRICE_COLLECTION_INTERVAL_SECONDS: ${PRICE_COLLECTION_INTERVAL_SECONDS:-60}
+      CELERY_FILESYSTEM_DIR: ${CELERY_FILESYSTEM_DIR:-/var/run/celery}
       CELERY_TASK_SOFT_TIME_LIMIT_SECONDS: ${CELERY_TASK_SOFT_TIME_LIMIT_SECONDS:-50}
       CELERY_TASK_TIME_LIMIT_SECONDS: ${CELERY_TASK_TIME_LIMIT_SECONDS:-55}
+    stop_grace_period: 60s
     ports:
-      - "8000:8000"
+      - "8001:8001"
     depends_on:
       db:
         condition: service_healthy

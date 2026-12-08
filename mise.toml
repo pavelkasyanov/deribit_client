@@ -1,14 +1,14 @@
 [tools]
 python = "3.12"
-uv = "latest"
+uv = "0.13.13"
 
 [tasks.setup]
 description = "Install project and test dependencies"
-run = "uv sync --extra test --extra lint"
+run = "uv sync --locked --extra test --extra lint"
 
 [tasks.test]
 description = "Run tests and generate coverage reports"
-run = "uv run --extra test pytest --cov=app --cov-report=term-missing --cov-report=html --cov-report=xml --cov-fail-under=90"
+run = "uv run --locked --extra test pytest --cov=app --cov-report=term-missing --cov-report=html --cov-report=xml --cov-fail-under=90"
 
 [tasks.test-db-up]
 description = "Start the isolated PostgreSQL database for tests"
@@ -19,13 +19,23 @@ description = "Stop the isolated PostgreSQL test database"
 run = "docker compose -f docker-compose.test.yml down"
 
 [tasks.lint]
-description = "Run Ruff lint and formatting checks"
-run = "uv run --extra lint ruff check app tests && uv run --extra lint ruff format --check app tests"
+description = "Run Ruff lint, formatting, and mypy checks"
+run = "uv run --locked --extra lint ruff check app tests alembic && uv run --locked --extra lint ruff format --check app tests alembic && uv run --locked --extra lint mypy"
 
 [tasks.api]
 description = "Run the FastAPI development server"
-run = "uv run uvicorn app.api.main:app --reload --host 0.0.0.0 --port 8000"
+run = "uv run alembic upgrade head && uv run uvicorn app.api.main:create_app --factory --reload --host 0.0.0.0 --port 8001"
 
 [tasks.worker]
 description = "Run Celery worker with beat"
-run = "uv run celery -A app.workers.celery_app:celery_app worker -B --loglevel=INFO"
+run = '''
+set -eu
+uv run --locked alembic upgrade head
+export CELERY_FILESYSTEM_DIR="${CELERY_FILESYSTEM_DIR:-.local/celery}"
+uv run --locked python -m app.workers.runtime
+uv run --locked celery -A app.workers.celery_app:celery_app worker -B --loglevel=INFO
+'''
+
+[tasks.worker-local]
+description = "Run the periodic Celery worker and Beat locally"
+depends = ["worker"]

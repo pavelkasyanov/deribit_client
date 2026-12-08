@@ -8,7 +8,9 @@ from app.core.errors import CoreError
 logger = logging.getLogger(__name__)
 
 
-async def core_error_handler(_: Request, error: CoreError) -> JSONResponse:
+async def core_error_handler(request: Request, error: Exception) -> JSONResponse:
+    if not isinstance(error, CoreError):
+        return await unhandled_error_handler(request, error)
     return JSONResponse(
         status_code=error.status_code,
         content={"code": error.code, "detail": str(error)},

@@ -1,8 +1,9 @@
 import asyncio
 
-from app.core.database import SessionLocal
+from app.core.clients.deribit import DeribitClient
+from app.core.database import make_engine, make_session_factory
 from app.core.repositories.price_repository import PriceRepository
-from app.core.services.price_service import PriceService
+from app.core.services.price_collector import PriceCollector
 from app.workers.celery_app import celery_app
 
 
@@ -12,6 +13,17 @@ def collect_index_prices() -> None:
 
 
 async def _collect() -> None:
-    async with SessionLocal() as session:
-        service = PriceService(PriceRepository(session))
-        await service.collect_current_prices()
+    task_engine = make_engine()
+
+    try:
+        sessions = make_session_factory(task_engine)
+
+        async with sessions() as session:
+            async with DeribitClient() as client:
+                service = PriceCollector(
+                    repository=PriceRepository(session),
+                    deribit_client=client,
+                )
+                await service.collect_current_prices()
+    finally:
+        await task_engine.dispose()

@@ -24,3 +24,12 @@ class PriceNotFoundError(CoreError):
 class DeribitClientError(CoreError):
     status_code = 502
     code = "deribit_error"
+
+
+class PriceCollectionError(CoreError):
+    code = "price_collection_failed"
+
+
+class ServiceUnavailableError(CoreError):
+    status_code = 503
+    code = "service_unavailable"
